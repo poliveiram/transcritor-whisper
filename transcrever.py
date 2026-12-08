@@ -6,10 +6,12 @@ Como funciona:
   2. O script lista os áudios e pergunta, para cada um, o formato do resultado:
      [1] txt   [2] srt   [3] txt + srt   (com "t" no fim, ex.: 1t, a escolha vale para todos os seguintes)
   3. Depois de todas as respostas, ele transcreve um por um, sem parar.
+  Áudios que já têm transcrição são pulados (use --refazer para transcrever de novo).
 
 Uso:
   python transcrever.py "C:\\caminho\\da\\pasta"
   python transcrever.py "C:\\caminho\\da\\pasta" --modelo turbo
+  python transcrever.py "C:\\caminho\\da\\pasta" --refazer
 """
 
 import argparse
@@ -41,6 +43,11 @@ def listar_audios(pasta: Path) -> list[Path]:
         arquivo for arquivo in pasta.iterdir()
         if arquivo.is_file() and arquivo.suffix.lower() in EXTENSOES_AUDIO
     )
+
+
+def ja_transcrito(audio: Path, pasta_saida: Path) -> bool:
+    """Um áudio conta como já transcrito se existe um .txt ou .srt com o nome dele na pasta de saída."""
+    return any((pasta_saida / f"{audio.stem}.{formato}").exists() for formato in ("txt", "srt"))
 
 
 def perguntar_formatos(audios: list[Path], entrada=input) -> dict[Path, list[str]]:
@@ -127,6 +134,11 @@ def main() -> None:
         "--saida",
         help='Pasta onde salvar os resultados (padrão: uma subpasta "transcricoes" dentro da pasta dos áudios)',
     )
+    parser.add_argument(
+        "--refazer",
+        action="store_true",
+        help="Transcreve de novo também os áudios que já têm transcrição (sobrescreve os arquivos)",
+    )
     args = parser.parse_args()
 
     pasta = Path(args.pasta).expanduser()
@@ -137,14 +149,27 @@ def main() -> None:
     if not audios:
         sys.exit(f"Nenhum áudio encontrado em {pasta}.")
 
+    pasta_saida = Path(args.saida).expanduser() if args.saida else pasta / "transcricoes"
     print(f"{len(audios)} áudio(s) encontrado(s) em {pasta}")
+
+    if not args.refazer:
+        pulados = [audio for audio in audios if ja_transcrito(audio, pasta_saida)]
+        if pulados:
+            audios = [audio for audio in audios if audio not in pulados]
+            if len(pulados) == 1:
+                aviso = "1 já transcrito, será pulado."
+            else:
+                aviso = f"{len(pulados)} já transcritos, serão pulados."
+            print(f"{aviso} Para transcrever de novo, use --refazer.")
+        if not audios:
+            sys.exit("Nenhum áudio novo para transcrever.")
+
     escolhas = perguntar_formatos(audios)
     mostrar_resumo(escolhas)
 
     if input("\nComeçar a transcrição? (s/n): ").strip().lower() not in ("s", "sim"):
         sys.exit("Cancelado. Nada foi transcrito.")
 
-    pasta_saida = Path(args.saida).expanduser() if args.saida else pasta / "transcricoes"
     transcrever(escolhas, pasta_saida, args.modelo, args.idioma)
 
 

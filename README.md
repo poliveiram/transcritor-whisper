@@ -15,6 +15,8 @@ Tudo roda **no seu computador**: é gratuito e os áudios não são enviados par
 3. Ele mostra um resumo e pede confirmação.
 4. Transcreve um por um, sem parar. Os resultados ficam numa subpasta `transcricoes` dentro da pasta dos áudios.
 
+Áudios que já têm transcrição (um `.txt` ou `.srt` com o mesmo nome na pasta de resultados) são pulados e nem aparecem nas perguntas. Assim, se uma rodada for interrompida, é só rodar de novo para continuar de onde parou.
+
 Formatos aceitos: `.ogg`, `.opus`, `.mp3`, `.m4a`, `.wav`, `.flac`, `.aac`, `.wma`, `.mp4`, `.webm`, `.mkv`, `.mov`.
 
 ## O que você precisa ter instalado
@@ -64,6 +66,7 @@ Opções extras:
 | `--modelo` | Troca o modelo (padrão: `small`). Modelos maiores são mais precisos e mais lentos. | `--modelo turbo` |
 | `--idioma` | Idioma do áudio (padrão: `pt`). | `--idioma en` |
 | `--saida` | Outra pasta para os resultados. | `--saida "C:\transcricoes"` |
+| `--refazer` | Transcreve de novo também os áudios que já têm transcrição (sobrescreve os arquivos). | `--refazer` |
 
 Na primeira vez que você usar um modelo, ele é baixado da internet (o `small` tem cerca de 480 MB). Depois disso, funciona sem internet.
 
