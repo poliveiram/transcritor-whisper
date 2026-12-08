@@ -1,0 +1,13 @@
+# Changelog
+
+Todas as mudanças relevantes deste projeto ficam registradas aqui, no formato de release notes.
+As versões seguem o [Semantic Versioning](https://semver.org/lang/pt-BR/): MAJOR.MINOR.PATCH.
+
+## [0.1.0] - 2026-12-07
+
+### Novidades
+- Primeira versão: transcreve todos os áudios de uma pasta com o Whisper, no seu próprio computador e sem custo.
+- Para cada áudio, você escolhe o formato do resultado: texto (`.txt`), legenda com marcação de tempo (`.srt`) ou os dois.
+- Atalho para pastas com muitos áudios: responda `1t`, `2t` ou `3t` para aplicar a mesma escolha a todos os seguintes.
+- Todas as perguntas são feitas antes de começar, para a transcrição rodar sem precisar de você por perto.
+- Se um áudio der erro, os outros continuam sendo transcritos, e o resumo final mostra o que falhou.
