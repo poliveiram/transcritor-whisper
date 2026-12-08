@@ -18,5 +18,8 @@ transcricoes/
 *.mov
 *.srt
 
+# Velocidade medida neste computador (cada computador tem a sua)
+historico_velocidade.json
+
 # Segredos (por precaução)
 .env

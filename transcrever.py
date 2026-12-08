@@ -7,6 +7,8 @@ Como funciona:
      [1] txt   [2] srt   [3] txt + srt   (com "t" no fim, ex.: 1t, a escolha vale para todos os seguintes)
   3. Depois de todas as respostas, ele transcreve um por um, sem parar.
   Áudios que já têm transcrição são pulados (use --refazer para transcrever de novo).
+  Antes de começar, o resumo mostra a duração dos áudios e o tempo estimado de transcrição.
+  A estimativa aprende com as rodadas anteriores neste computador (arquivo historico_velocidade.json).
 
 Uso:
   python transcrever.py "C:\\caminho\\da\\pasta"
@@ -15,6 +17,9 @@ Uso:
 """
 
 import argparse
+import json
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -36,6 +41,13 @@ DESCRICAO_OPCOES = {"1": "txt", "2": "srt", "3": "txt + srt"}
 # Ajustes de formatação da legenda (.srt). None = padrão do Whisper.
 OPCOES_ESCRITA = {"max_line_width": None, "max_line_count": None, "highlight_words": False}
 
+# Onde o script guarda quanto tempo cada modelo leva neste computador (não vai para o GitHub).
+ARQUIVO_HISTORICO = Path(__file__).resolve().parent / "historico_velocidade.json"
+
+# Valores iniciais genéricos (segundos de processamento por segundo de áudio), usados só
+# enquanto não há medições neste computador. Depois da primeira rodada, valem as medições reais.
+VELOCIDADE_INICIAL = {"tiny": 0.2, "base": 0.3, "small": 0.5, "medium": 1.0, "turbo": 1.0, "large": 2.0}
+
 
 def listar_audios(pasta: Path) -> list[Path]:
     """Devolve os áudios da pasta (sem entrar em subpastas), em ordem alfabética."""
@@ -48,6 +60,54 @@ def listar_audios(pasta: Path) -> list[Path]:
 def ja_transcrito(audio: Path, pasta_saida: Path) -> bool:
     """Um áudio conta como já transcrito se existe um .txt ou .srt com o nome dele na pasta de saída."""
     return any((pasta_saida / f"{audio.stem}.{formato}").exists() for formato in ("txt", "srt"))
+
+
+def duracao_audio(audio: Path) -> float | None:
+    """Duração do áudio em segundos, lida com o ffprobe (que vem junto com o ffmpeg). None se não der."""
+    if shutil.which("ffprobe") is None:
+        return None
+    try:
+        saida = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(audio)],
+            capture_output=True, text=True, timeout=30,
+        )
+        return float(saida.stdout.strip())
+    except (ValueError, subprocess.SubprocessError, OSError):
+        return None
+
+
+def formatar_tempo(segundos: float) -> str:
+    """Ex.: 45 s, 3 min 20 s, 1 h 05 min."""
+    segundos = round(segundos)
+    if segundos < 60:
+        return f"{segundos} s"
+    if segundos < 3600:
+        minutos, resto = divmod(segundos, 60)
+        return f"{minutos} min {resto} s" if resto else f"{minutos} min"
+    minutos = round(segundos / 60)
+    return f"{minutos // 60} h {minutos % 60:02d} min"
+
+
+def carregar_historico() -> dict:
+    try:
+        return json.loads(ARQUIVO_HISTORICO.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def salvar_historico(historico: dict) -> None:
+    try:
+        ARQUIVO_HISTORICO.write_text(json.dumps(historico, indent=2), encoding="utf-8")
+    except OSError:
+        pass  # sem histórico, a próxima estimativa só fica menos precisa
+
+
+def fator_velocidade(modelo: str, historico: dict) -> tuple[float, bool]:
+    """Segundos de processamento por segundo de áudio, e se o valor vem de medições reais."""
+    medido = historico.get(modelo, {})
+    if medido.get("segundos_audio", 0) > 0:
+        return medido["segundos_processamento"] / medido["segundos_audio"], True
+    return VELOCIDADE_INICIAL.get(modelo, 1.0), False
 
 
 def perguntar_formatos(audios: list[Path], entrada=input) -> dict[Path, list[str]]:
@@ -84,13 +144,41 @@ def perguntar_formatos(audios: list[Path], entrada=input) -> dict[Path, list[str
     return escolhas
 
 
-def mostrar_resumo(escolhas: dict[Path, list[str]]) -> None:
+def mostrar_resumo(escolhas: dict[Path, list[str]], duracoes: dict[Path, float | None], modelo: str) -> float | None:
+    """Mostra o resumo com a duração de cada áudio e o tempo estimado. Devolve a estimativa em segundos."""
     print("\nResumo:")
     for audio, formatos in escolhas.items():
-        print(f"  - {audio.name}  ->  {' + '.join(formatos)}")
+        duracao = duracoes.get(audio)
+        texto_duracao = f" ({formatar_tempo(duracao)})" if duracao else ""
+        print(f"  - {audio.name}{texto_duracao}  ->  {' + '.join(formatos)}")
+
+    conhecidas = [d for d in duracoes.values() if d]
+    if not conhecidas:
+        print("\nNão foi possível ler a duração dos áudios, então não há tempo estimado desta vez.")
+        return None
+
+    fator, medido = fator_velocidade(modelo, carregar_historico())
+    estimativa = sum(conhecidas) * fator
+    print(f"\nDuração total dos áudios: {formatar_tempo(sum(conhecidas))}")
+    print(f"Tempo estimado de transcrição: cerca de {formatar_tempo(estimativa)}")
+    if medido:
+        print("  (com base nas rodadas anteriores do modelo neste computador)")
+    else:
+        print("  (estimativa inicial genérica: a partir desta rodada, o script aprende a velocidade do seu computador)")
+    sem_duracao = len(duracoes) - len(conhecidas)
+    if sem_duracao:
+        print(f"  (não inclui {sem_duracao} áudio(s) cuja duração não foi possível ler)")
+    return estimativa
 
 
-def transcrever(escolhas: dict[Path, list[str]], pasta_saida: Path, modelo_nome: str, idioma: str) -> None:
+def transcrever(
+    escolhas: dict[Path, list[str]],
+    duracoes: dict[Path, float | None],
+    pasta_saida: Path,
+    modelo_nome: str,
+    idioma: str,
+    estimativa: float | None,
+) -> None:
     # Importado só aqui para as perguntas aparecerem rápido (o Whisper demora alguns segundos para carregar).
     import whisper
     from whisper.utils import get_writer
@@ -101,6 +189,8 @@ def transcrever(escolhas: dict[Path, list[str]], pasta_saida: Path, modelo_nome:
     pasta_saida.mkdir(parents=True, exist_ok=True)
     falhas: list[tuple[str, str]] = []
     total = len(escolhas)
+    historico = carregar_historico()
+    inicio_rodada = time.time()
 
     for posicao, (audio, formatos) in enumerate(escolhas.items(), start=1):
         print(f"\n[{posicao}/{total}] Transcrevendo {audio.name}...")
@@ -108,16 +198,28 @@ def transcrever(escolhas: dict[Path, list[str]], pasta_saida: Path, modelo_nome:
         try:
             # fp16=False: no processador (CPU) o Whisper usa FP32; isso só evita o aviso amarelo.
             resultado = modelo.transcribe(str(audio), language=idioma, fp16=False)
+            segundos = time.time() - inicio
+
+            # Guarda a velocidade medida para melhorar as próximas estimativas.
+            if duracoes.get(audio):
+                medido = historico.setdefault(modelo_nome, {"segundos_audio": 0.0, "segundos_processamento": 0.0})
+                medido["segundos_audio"] += duracoes[audio]
+                medido["segundos_processamento"] += segundos
+                salvar_historico(historico)
+
             for formato in formatos:
                 escritor = get_writer(formato, str(pasta_saida))
                 escritor(resultado, str(audio), OPCOES_ESCRITA)
-            minutos = (time.time() - inicio) / 60
-            print(f"  OK em {minutos:.1f} min -> {', '.join(audio.stem + '.' + f for f in formatos)}")
+            print(f"  OK em {formatar_tempo(segundos)} -> {', '.join(audio.stem + '.' + f for f in formatos)}")
         except Exception as erro:  # um áudio com problema não interrompe os outros
             print(f"  ERRO: {erro}")
             falhas.append((audio.name, str(erro)))
 
     print(f"\nPronto! {total - len(falhas)} de {total} áudio(s) transcrito(s).")
+    tempo_total = f"Tempo total: {formatar_tempo(time.time() - inicio_rodada)}"
+    if estimativa is not None:
+        tempo_total += f" (estimado: {formatar_tempo(estimativa)})"
+    print(tempo_total)
     print(f"Resultados em: {pasta_saida}")
     if falhas:
         print("Não foi possível transcrever:")
@@ -165,12 +267,13 @@ def main() -> None:
             sys.exit("Nenhum áudio novo para transcrever.")
 
     escolhas = perguntar_formatos(audios)
-    mostrar_resumo(escolhas)
+    duracoes = {audio: duracao_audio(audio) for audio in escolhas}
+    estimativa = mostrar_resumo(escolhas, duracoes, args.modelo)
 
     if input("\nComeçar a transcrição? (s/n): ").strip().lower() not in ("s", "sim"):
         sys.exit("Cancelado. Nada foi transcrito.")
 
-    transcrever(escolhas, pasta_saida, args.modelo, args.idioma)
+    transcrever(escolhas, duracoes, pasta_saida, args.modelo, args.idioma, estimativa)
 
 
 if __name__ == "__main__":
