@@ -1,5 +1,7 @@
 # Transcritor Whisper
 
+[![Testes](https://github.com/poliveiram/transcritor-whisper/actions/workflows/testes.yml/badge.svg)](https://github.com/poliveiram/transcritor-whisper/actions/workflows/testes.yml)
+
 Transcreve os áudios de uma pasta (por exemplo, uma conversa de WhatsApp) usando o [Whisper](https://github.com/openai/whisper), o modelo de reconhecimento de fala da OpenAI, e junta tudo num **arquivo único com a conversa em ordem cronológica**, pronto para ler ou colar numa IA.
 
 Tudo roda **no seu computador**: é gratuito e os áudios não são enviados para nenhum serviço.
@@ -172,13 +174,22 @@ pytest
 
 **Rode os testes antes de cada commit.** É como um checklist de QA automático: garante que a melhoria nova não estragou algo que já funcionava.
 
+### Testes no GitHub (CI)
+
+Além de rodar no seu computador, o GitHub roda os mesmos testes **sozinho**, a cada pull request e a cada mudança que entra na `main`. Isso se chama CI (integração contínua). A configuração fica em `.github/workflows/testes.yml`.
+
+- Os testes rodam em duas máquinas ao mesmo tempo: uma com **Windows** (o sistema do notebook) e outra com **Linux**.
+- No pull request, o resultado aparece perto do botão de merge: ✓ verde quando tudo passou, ✗ vermelho quando algo falhou. Clicando em **Details**, dá para ver qual teste falhou.
+- O selo **Testes** no topo deste README mostra o resultado da última rodada na `main`.
+- A CI instala só o pytest, sem o Whisper, porque os testes não rodam o Whisper de verdade. Por isso cada rodada leva menos de um minuto.
+
 ## Como publicar uma nova versão
 
 1. Crie uma branch para a mudança: `git switch -c feature/nome-da-melhoria`
 2. Faça a mudança e rode os testes: `pytest` (tudo deve passar)
 3. Salve uma versão: `git add .` e `git commit -m "feat: descrição curta"`
 4. Envie para o GitHub e abra um pull request: `git push -u origin feature/nome-da-melhoria` e `gh pr create`
-5. Revise e aprove o pull request no GitHub para a mudança entrar na `main`.
+5. Espere o ✓ verde dos testes no pull request (CI). Depois, revise e aprove o pull request no GitHub para a mudança entrar na `main`.
 6. Atualize o `CHANGELOG.md` com a nova versão e crie a release: `gh release create vX.Y.Z`
 
 ## Licença
