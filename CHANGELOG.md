@@ -3,11 +3,14 @@
 Todas as mudanças relevantes deste projeto ficam registradas aqui, no formato de release notes.
 As versões seguem o [Semantic Versioning](https://semver.org/lang/pt-BR/): MAJOR.MINOR.PATCH.
 
-## [Não lançado]
+## [0.2.0] - 2026-12-07
 
 ### Novidades
 - Áudios que já têm transcrição (`.txt` ou `.srt` na pasta de resultados) são pulados automaticamente e nem aparecem nas perguntas. Se uma rodada for interrompida no meio, basta rodar de novo para continuar de onde parou.
 - Nova opção `--refazer` para transcrever de novo também os áudios que já têm transcrição.
+- Antes de começar, o resumo mostra a duração de cada áudio, a duração total e o tempo estimado de transcrição.
+- A estimativa aprende com o uso: a cada rodada, o script mede a velocidade do seu computador para cada modelo e usa essa média na próxima vez. Na primeira vez com um modelo, a estimativa é genérica.
+- No fim, o script mostra o tempo total que levou, ao lado do que tinha estimado.
 
 ## [0.1.0] - 2026-12-07
 

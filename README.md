@@ -12,8 +12,16 @@ Tudo roda **no seu computador**: é gratuito e os áudios não são enviados par
    - `2` → legenda com marcação de tempo (`.srt`)
    - `3` → os dois
    - Com `t` no fim (`1t`, `2t`, `3t`), a escolha vale para este e todos os áudios seguintes.
-3. Ele mostra um resumo e pede confirmação.
+3. Ele mostra um resumo com a duração de cada áudio e o **tempo estimado** de transcrição, e pede confirmação.
 4. Transcreve um por um, sem parar. Os resultados ficam numa subpasta `transcricoes` dentro da pasta dos áudios.
+
+### Como funciona o tempo estimado
+
+A velocidade depende do computador e do modelo. Por isso, o script mede quanto tempo cada rodada levou e guarda essa média num arquivo chamado `historico_velocidade.json`, na pasta do projeto. Na próxima rodada, a estimativa usa essa média. Na primeira vez com um modelo, ainda sem medições, ele usa um valor genérico e avisa que é aproximado. Esse arquivo fica só no seu computador (está no `.gitignore`). Se quiser zerar o aprendizado, basta apagá-lo.
+
+A duração dos áudios é lida pelo `ffprobe`, que vem junto com o ffmpeg.
+
+### Áudios já transcritos
 
 Áudios que já têm transcrição (um `.txt` ou `.srt` com o mesmo nome na pasta de resultados) são pulados e nem aparecem nas perguntas. Assim, se uma rodada for interrompida, é só rodar de novo para continuar de onde parou.
 
