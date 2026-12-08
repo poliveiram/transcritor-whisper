@@ -15,6 +15,15 @@ Tudo roda **no seu computador**: é gratuito e os áudios não são enviados par
 3. Ele mostra um resumo com a duração de cada áudio e o **tempo estimado** de transcrição, e pede confirmação.
 4. Transcreve um por um, sem parar. Os resultados ficam numa subpasta `transcricoes` dentro da pasta dos áudios.
 
+Durante a transcrição, cada áudio mostra uma barra de progresso como esta:
+
+```
+[2/13] Transcrevendo reuniao.ogg...
+ 45%|████▌     | 162000/360000 [02:10<02:40, 1245.3frames/s]
+```
+
+Como ler: `45%` é quanto do áudio já foi transcrito; `02:10<02:40` quer dizer 2 min 10 s passados e cerca de 2 min 40 s restantes. Os números do meio contam "frames", a unidade interna do Whisper (100 frames = 1 segundo de áudio).
+
 ### Como funciona o tempo estimado
 
 A velocidade depende do computador e do modelo. Por isso, o script mede quanto tempo cada rodada levou e guarda essa média num arquivo chamado `historico_velocidade.json`, na pasta do projeto. Na próxima rodada, a estimativa usa essa média. Na primeira vez com um modelo, ainda sem medições, ele usa um valor genérico e avisa que é aproximado. Esse arquivo fica só no seu computador (está no `.gitignore`). Se quiser zerar o aprendizado, basta apagá-lo.

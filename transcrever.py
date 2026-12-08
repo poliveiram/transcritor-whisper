@@ -197,7 +197,8 @@ def transcrever(
         inicio = time.time()
         try:
             # fp16=False: no processador (CPU) o Whisper usa FP32; isso só evita o aviso amarelo.
-            resultado = modelo.transcribe(str(audio), language=idioma, fp16=False)
+            # verbose=False: liga a barra de progresso do próprio Whisper (em "frames": 100 por segundo de áudio).
+            resultado = modelo.transcribe(str(audio), language=idioma, fp16=False, verbose=False)
             segundos = time.time() - inicio
 
             # Guarda a velocidade medida para melhorar as próximas estimativas.
