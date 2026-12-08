@@ -1,14 +1,18 @@
 """
-Transcreve vários áudios de uma pasta com o Whisper (OpenAI), rodando no seu computador.
+Transcreve os áudios de uma pasta (por exemplo, uma conversa do WhatsApp) com o Whisper (OpenAI),
+rodando no seu computador, e junta tudo num arquivo único com a conversa em ordem cronológica.
 
 Como funciona:
-  1. Você indica a pasta dos áudios.
-  2. O script lista os áudios e pergunta, para cada um, o formato do resultado:
-     [1] txt   [2] srt   [3] txt + srt   (com "t" no fim, ex.: 1t, a escolha vale para todos os seguintes)
-  3. Depois de todas as respostas, ele transcreve um por um, sem parar.
-  Áudios que já têm transcrição são pulados (use --refazer para transcrever de novo).
-  Antes de começar, o resumo mostra a duração dos áudios e o tempo estimado de transcrição.
-  A estimativa aprende com as rodadas anteriores neste computador (arquivo historico_velocidade.json).
+  1. Você indica a pasta dos áudios. Cada pasta é tratada como uma conversa.
+  2. O script ordena os áudios pela data e hora que vêm no nome do arquivo (padrão do WhatsApp).
+     Se o nome não tiver data, usa a data de modificação do arquivo.
+  3. Pergunta uma vez só o formato: [1] md   [2] txt   [3] os dois   (Enter = md).
+  4. Mostra o resumo com o tempo estimado, transcreve só os áudios novos e monta o arquivo da conversa,
+     com o nome da pasta, dentro da subpasta "transcricoes".
+
+  A transcrição de cada áudio fica guardada num rascunho interno (transcricoes/.audios). Assim, quando
+  chegam áudios novos, só eles passam pelo Whisper, e a conversa é remontada com tudo, na ordem certa.
+  A estimativa de tempo aprende com as rodadas anteriores neste computador (historico_velocidade.json).
 
 Uso:
   python transcrever.py "C:\\caminho\\da\\pasta"
@@ -18,10 +22,13 @@ Uso:
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
 
 # Tipos de arquivo que o script reconhece como áudio (ou vídeo com áudio).
@@ -30,16 +37,28 @@ EXTENSOES_AUDIO = {
     ".aac", ".wma", ".mp4", ".webm", ".mkv", ".mov",
 }
 
-# Opções que aparecem na pergunta, e os formatos que cada uma gera.
+# Opções que aparecem na pergunta, e os formatos que cada uma gera. Enter sem digitar nada = md.
 OPCOES = {
-    "1": ["txt"],
-    "2": ["srt"],
-    "3": ["txt", "srt"],
+    "1": ["md"],
+    "2": ["txt"],
+    "3": ["md", "txt"],
+    "": ["md"],
 }
-DESCRICAO_OPCOES = {"1": "txt", "2": "srt", "3": "txt + srt"}
 
-# Ajustes de formatação da legenda (.srt). None = padrão do Whisper.
-OPCOES_ESCRITA = {"max_line_width": None, "max_line_count": None, "highlight_words": False}
+# Nome da pasta interna onde fica a transcrição de cada áudio (o "rascunho").
+PASTA_RASCUNHO = ".audios"
+
+# Regras dos parágrafos (as mesmas que funcionaram no transcritor-youtube):
+# parágrafo novo quando há uma pausa longa, ou quando o parágrafo está grande e a frase terminou.
+PAUSA_NOVO_PARAGRAFO = 2.0       # segundos
+TAMANHO_PARAGRAFO = 500          # letras
+TAMANHO_MAXIMO_PARAGRAFO = 700   # letras
+
+# Nomes de áudio do WhatsApp:
+#   computador: "WhatsApp Ptt 2026-12-02 at 13.49.13.ogg" (data e hora)
+#   celular:    "PTT-20261202-WA0001.opus" (só a data, mais um número de sequência)
+PADRAO_WHATSAPP_COMPUTADOR = re.compile(r"(\d{4})-(\d{2})-(\d{2}) at (\d{1,2})\.(\d{2})\.(\d{2})")
+PADRAO_WHATSAPP_CELULAR = re.compile(r"(?:PTT|AUD)-(\d{4})(\d{2})(\d{2})-WA(\d+)", re.IGNORECASE)
 
 # Onde o script guarda quanto tempo cada modelo leva neste computador (não vai para o GitHub).
 ARQUIVO_HISTORICO = Path(__file__).resolve().parent / "historico_velocidade.json"
@@ -47,6 +66,23 @@ ARQUIVO_HISTORICO = Path(__file__).resolve().parent / "historico_velocidade.json
 # Valores iniciais genéricos (segundos de processamento por segundo de áudio), usados só
 # enquanto não há medições neste computador. Depois da primeira rodada, valem as medições reais.
 VELOCIDADE_INICIAL = {"tiny": 0.2, "base": 0.3, "small": 0.5, "medium": 1.0, "turbo": 1.0, "large": 2.0}
+
+
+# ---------------------------------------------------------------------------
+# Áudios: encontrar, datar e ordenar
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Audio:
+    caminho: Path
+    data: datetime
+    hora_conhecida: bool   # False quando o nome só traz a data (padrão do celular)
+    data_pelo_nome: bool   # False quando a data veio do arquivo (nome fora do padrão do WhatsApp)
+    sequencia: int = 0     # desempate entre áudios do mesmo dia no padrão do celular
+
+    @property
+    def nome(self) -> str:
+        return self.caminho.name
 
 
 def listar_audios(pasta: Path) -> list[Path]:
@@ -57,10 +93,76 @@ def listar_audios(pasta: Path) -> list[Path]:
     )
 
 
-def ja_transcrito(audio: Path, pasta_saida: Path) -> bool:
-    """Um áudio conta como já transcrito se existe um .txt ou .srt com o nome dele na pasta de saída."""
-    return any((pasta_saida / f"{audio.stem}.{formato}").exists() for formato in ("txt", "srt"))
+def datar_audio(caminho: Path) -> Audio:
+    """Descobre quando o áudio foi gravado: pelo nome (padrão do WhatsApp) ou, se não der, pela data do arquivo."""
+    nome = caminho.name
+    achado = PADRAO_WHATSAPP_COMPUTADOR.search(nome)
+    if achado:
+        try:
+            return Audio(caminho, datetime(*map(int, achado.groups())), hora_conhecida=True, data_pelo_nome=True)
+        except ValueError:
+            pass  # data impossível no nome (ex.: mês 13): cai na data do arquivo
+    achado = PADRAO_WHATSAPP_CELULAR.search(nome)
+    if achado:
+        ano, mes, dia, sequencia = map(int, achado.groups())
+        try:
+            return Audio(
+                caminho, datetime(ano, mes, dia), hora_conhecida=False, data_pelo_nome=True, sequencia=sequencia
+            )
+        except ValueError:
+            pass
+    modificado = datetime.fromtimestamp(caminho.stat().st_mtime).replace(microsecond=0)
+    return Audio(caminho, modificado, hora_conhecida=True, data_pelo_nome=False)
 
+
+def ordenar_audios(caminhos: list[Path]) -> list[Audio]:
+    """Ordem cronológica. Empates (mesmo dia sem hora, ou mesma data) seguem a sequência e o nome."""
+    return sorted((datar_audio(c) for c in caminhos), key=lambda a: (a.data, a.sequencia, a.nome))
+
+
+# ---------------------------------------------------------------------------
+# Rascunho: a transcrição guardada de cada áudio
+# ---------------------------------------------------------------------------
+
+def arquivo_rascunho(audio: Audio, pasta_saida: Path) -> Path:
+    # O nome inteiro (com a extensão) evita que "a.ogg" e "a.mp3" se confundam.
+    return pasta_saida / PASTA_RASCUNHO / f"{audio.nome}.json"
+
+
+def ja_transcrito(audio: Audio, pasta_saida: Path) -> bool:
+    """Um áudio conta como já transcrito se a transcrição dele está guardada no rascunho."""
+    return arquivo_rascunho(audio, pasta_saida).exists()
+
+
+def salvar_rascunho(audio: Audio, pasta_saida: Path, resultado: dict, duracao: float | None,
+                    modelo: str, idioma: str) -> None:
+    dados = {
+        "arquivo": audio.nome,
+        "duracao": duracao,
+        "modelo": modelo,
+        "idioma": idioma,
+        "transcrito_em": date.today().isoformat(),
+        "segmentos": [
+            {"inicio": s["start"], "fim": s["end"], "texto": s["text"].strip()}
+            for s in resultado.get("segments", [])
+            if s.get("text", "").strip()
+        ],
+    }
+    destino = arquivo_rascunho(audio, pasta_saida)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def ler_rascunho(audio: Audio, pasta_saida: Path) -> dict | None:
+    try:
+        return json.loads(arquivo_rascunho(audio, pasta_saida).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Tempo: duração, formatação e estimativa
+# ---------------------------------------------------------------------------
 
 def duracao_audio(audio: Path) -> float | None:
     """Duração do áudio em segundos, lida com o ffprobe (que vem junto com o ffmpeg). None se não der."""
@@ -88,6 +190,14 @@ def formatar_tempo(segundos: float) -> str:
     return f"{minutos // 60} h {minutos % 60:02d} min"
 
 
+def tempo_curto(segundos: float) -> str:
+    """Marcação de tempo para leitura: 07:05 ou, em áudios de 1 hora ou mais, 1:02:05."""
+    segundos = int(segundos)
+    horas, resto = divmod(segundos, 3600)
+    minutos, seg = divmod(resto, 60)
+    return f"{horas}:{minutos:02d}:{seg:02d}" if horas else f"{minutos:02d}:{seg:02d}"
+
+
 def carregar_historico() -> dict:
     try:
         return json.loads(ARQUIVO_HISTORICO.read_text(encoding="utf-8"))
@@ -105,10 +215,10 @@ def salvar_historico(historico: dict) -> None:
 def fator_velocidade(modelo: str, historico: dict) -> tuple[float, str]:
     """
     Segundos de processamento por segundo de áudio, e de onde veio o valor:
-      'medido'     -> rodadas anteriores deste modelo neste computador
+      'medido'      -> rodadas anteriores deste modelo neste computador
       'multilingue' -> modelo só em inglês (ex.: small.en) sem medições ainda: usa a medição do
-                      modelo multilíngue do mesmo tamanho (small), que tem velocidade parecida
-      'generico'   -> nenhuma medição: valor inicial genérico
+                       modelo multilíngue do mesmo tamanho (small), que tem velocidade parecida
+      'generico'    -> nenhuma medição: valor inicial genérico
     """
     base = modelo.removesuffix(".en")
     for nome, origem in ((modelo, "medido"), (base, "multilingue")):
@@ -118,47 +228,158 @@ def fator_velocidade(modelo: str, historico: dict) -> tuple[float, str]:
     return VELOCIDADE_INICIAL.get(base, 1.0), "generico"
 
 
-def perguntar_formatos(audios: list[Path], entrada=input) -> dict[Path, list[str]]:
-    """Pergunta o formato de cada áudio. Uma resposta com 't' (ex.: 1t) vale para todos os seguintes."""
-    escolhas: dict[Path, list[str]] = {}
-    total = len(audios)
+# ---------------------------------------------------------------------------
+# Montagem da conversa (.md e .txt)
+# ---------------------------------------------------------------------------
 
-    for posicao, audio in enumerate(audios):
-        print(f"\n({posicao + 1}/{total}) {audio.name}")
-
-        while True:
-            resposta = entrada(
-                '  [1] txt   [2] srt   [3] txt + srt   '
-                '(adicione "t" para aplicar a todos os seguintes, ex.: 1t): '
-            ).strip().lower()
-
-            aplicar_a_todos = resposta.endswith("t")
-            opcao = resposta[:-1] if aplicar_a_todos else resposta
-
-            if opcao in OPCOES:
-                break
-            print("  Resposta inválida. Digite 1, 2 ou 3 (ou 1t, 2t, 3t).")
-
-        if aplicar_a_todos:
-            for restante in audios[posicao:]:
-                escolhas[restante] = OPCOES[opcao]
-            seguintes = total - posicao - 1
-            if seguintes > 0:
-                print(f"  -> {DESCRICAO_OPCOES[opcao]} aplicado a este e aos {seguintes} áudio(s) seguintes.")
-            return escolhas
-
-        escolhas[audio] = OPCOES[opcao]
-
-    return escolhas
+def montar_paragrafos(segmentos: list[dict]) -> list[tuple[float, str]]:
+    """
+    Junta os trechos do Whisper em parágrafos. Devolve (início do parágrafo em segundos, texto).
+    Um parágrafo novo começa quando há uma pausa longa na fala, quando o parágrafo já está grande
+    e a frase terminou, ou quando ele ficou grande demais.
+    """
+    paragrafos: list[tuple[float, str]] = []
+    inicio, partes, fim_anterior = None, [], None
+    for segmento in segmentos:
+        texto_atual = " ".join(partes)
+        abrir_novo = partes and (
+            (fim_anterior is not None and segmento["inicio"] - fim_anterior >= PAUSA_NOVO_PARAGRAFO)
+            or (len(texto_atual) >= TAMANHO_PARAGRAFO and texto_atual.endswith((".", "!", "?", "…")))
+            or len(texto_atual) >= TAMANHO_MAXIMO_PARAGRAFO
+        )
+        if abrir_novo:
+            paragrafos.append((inicio, texto_atual))
+            inicio, partes = None, []
+        if inicio is None:
+            inicio = segmento["inicio"]
+        partes.append(segmento["texto"])
+        fim_anterior = segmento["fim"]
+    if partes:
+        paragrafos.append((inicio, " ".join(partes)))
+    return paragrafos
 
 
-def mostrar_resumo(escolhas: dict[Path, list[str]], duracoes: dict[Path, float | None], modelo: str) -> float | None:
-    """Mostra o resumo com a duração de cada áudio e o tempo estimado. Devolve a estimativa em segundos."""
-    print("\nResumo:")
-    for audio, formatos in escolhas.items():
-        duracao = duracoes.get(audio)
+def duracao_do_rascunho(rascunho: dict) -> float | None:
+    if rascunho.get("duracao"):
+        return rascunho["duracao"]
+    segmentos = rascunho.get("segmentos") or []
+    return segmentos[-1]["fim"] if segmentos else None
+
+
+def titulo_do_audio(audio: Audio, rascunho: dict | None) -> str:
+    """
+    Ex.: '02/12/2026 13:49 · 1 min 21 s'.
+    Se a data não veio do nome, o título avisa '(data do arquivo)', porque ela é a data em que o arquivo
+    foi salvo no computador, não a da gravação, e mostra também o nome do arquivo.
+    """
+    data = audio.data.strftime("%d/%m/%Y %H:%M" if audio.hora_conhecida else "%d/%m/%Y")
+    if not audio.data_pelo_nome:
+        data += " (data do arquivo)"
+    partes = [data]
+    duracao = duracao_do_rascunho(rascunho) if rascunho else None
+    if duracao:
+        partes.append(formatar_tempo(duracao))
+    if not audio.data_pelo_nome:
+        partes.append(audio.nome)
+    return " · ".join(partes)
+
+
+def corpo_do_audio(rascunho: dict | None) -> str:
+    """Texto do áudio em parágrafos. A marcação [mm:ss] só aparece quando há mais de um parágrafo."""
+    if rascunho is None:
+        return "(não foi possível transcrever este áudio)"
+    paragrafos = montar_paragrafos(rascunho.get("segmentos") or [])
+    if not paragrafos:
+        return "(áudio sem fala reconhecida)"
+    if len(paragrafos) == 1:
+        return paragrafos[0][1]
+    return "\n\n".join(f"[{tempo_curto(inicio)}] {texto}" for inicio, texto in paragrafos)
+
+
+def data_curta(audio: Audio) -> str:
+    """'2026-12-02 13:49', ou só '2026-12-01' quando o nome do áudio não traz a hora."""
+    return audio.data.strftime("%Y-%m-%d %H:%M" if audio.hora_conhecida else "%Y-%m-%d")
+
+
+def informacoes_da_conversa(pasta: Path, audios: list[Audio], rascunhos: dict[str, dict | None]) -> list[tuple[str, str, str]]:
+    """Campos do cabeçalho: (chave no md, rótulo no txt, valor). Campos sem valor ficam de fora."""
+    validos = [r for r in rascunhos.values() if r]
+    duracoes = [d for d in (duracao_do_rascunho(r) for r in validos) if d]
+    modelos = sorted({r["modelo"] for r in validos if r.get("modelo")})
+    idiomas = sorted({r["idioma"] for r in validos if r.get("idioma")})
+    periodo = None
+    if audios:
+        primeiro, ultimo = data_curta(audios[0]), data_curta(audios[-1])
+        periodo = primeiro if primeiro == ultimo else f"{primeiro} a {ultimo}"
+    sem_transcricao = len(audios) - len(validos)
+    campos = [
+        ("pasta", "Pasta", pasta.name),
+        ("audios", "Áudios", str(len(audios))),
+        ("sem_transcricao", "Sem transcrição", str(sem_transcricao) if sem_transcricao else None),
+        ("periodo", "Período", periodo),
+        ("duracao_total", "Duração total", tempo_curto(sum(duracoes)) if duracoes else None),
+        ("modelo", "Modelo", ", ".join(modelos) or None),
+        ("idioma", "Idioma", ", ".join(idiomas) or None),
+        ("transcrito_em", "Transcrito em", date.today().isoformat()),
+    ]
+    return [(chave, rotulo, valor) for chave, rotulo, valor in campos if valor]
+
+
+def texto_md(pasta: Path, audios: list[Audio], rascunhos: dict[str, dict | None]) -> str:
+    """Markdown com as "propriedades" no topo (o Obsidian e o Notion mostram como uma ficha) e uma seção por áudio."""
+    propriedades = []
+    for chave, _, valor in informacoes_da_conversa(pasta, audios, rascunhos):
+        # json.dumps coloca aspas e escapa o que for preciso, e o resultado também vale como YAML.
+        valor_yaml = valor if chave in ("audios", "sem_transcricao", "transcrito_em") else json.dumps(valor, ensure_ascii=False)
+        propriedades.append(f"{chave}: {valor_yaml}")
+    secoes = [
+        f"### {titulo_do_audio(audio, rascunhos.get(audio.nome))}\n\n{corpo_do_audio(rascunhos.get(audio.nome))}"
+        for audio in audios
+    ]
+    return "---\n" + "\n".join(propriedades) + f"\n---\n\n# {pasta.name}\n\n" + "\n\n".join(secoes) + "\n"
+
+
+def texto_txt(pasta: Path, audios: list[Audio], rascunhos: dict[str, dict | None]) -> str:
+    cabecalho = "\n".join(f"{rotulo}: {valor}" for _, rotulo, valor in informacoes_da_conversa(pasta, audios, rascunhos))
+    secoes = [
+        f"--- {titulo_do_audio(audio, rascunhos.get(audio.nome))} ---\n{corpo_do_audio(rascunhos.get(audio.nome))}"
+        for audio in audios
+    ]
+    return f"{cabecalho}\n\n" + "\n\n".join(secoes) + "\n"
+
+
+def salvar_conversa(pasta: Path, audios: list[Audio], pasta_saida: Path, formatos: list[str]) -> list[Path]:
+    """Remonta o arquivo da conversa com todos os áudios da pasta (os novos e os do rascunho)."""
+    rascunhos = {audio.nome: ler_rascunho(audio, pasta_saida) for audio in audios}
+    pasta_saida.mkdir(parents=True, exist_ok=True)
+    salvos = []
+    for formato in formatos:
+        conteudo = texto_md(pasta, audios, rascunhos) if formato == "md" else texto_txt(pasta, audios, rascunhos)
+        destino = pasta_saida / f"{pasta.name}.{formato}"
+        destino.write_text(conteudo, encoding="utf-8")
+        salvos.append(destino)
+    return salvos
+
+
+# ---------------------------------------------------------------------------
+# Conversa com você no terminal
+# ---------------------------------------------------------------------------
+
+def perguntar_formato(entrada=input) -> list[str]:
+    while True:
+        resposta = entrada("\nFormato da conversa: [1] md   [2] txt   [3] os dois   (Enter = md): ").strip()
+        if resposta in OPCOES:
+            return OPCOES[resposta]
+        print("  Resposta inválida. Digite 1, 2 ou 3 (ou só Enter para md).")
+
+
+def mostrar_resumo(novos: list[Audio], duracoes: dict[str, float | None], modelo: str) -> float | None:
+    """Mostra os áudios novos, com a duração de cada um e o tempo estimado. Devolve a estimativa em segundos."""
+    print("\nÁudios novos para transcrever, em ordem:")
+    for audio in novos:
+        duracao = duracoes.get(audio.nome)
         texto_duracao = f" ({formatar_tempo(duracao)})" if duracao else ""
-        print(f"  - {audio.name}{texto_duracao}  ->  {' + '.join(formatos)}")
+        print(f"  - {audio.nome}{texto_duracao}")
 
     conhecidas = [d for d in duracoes.values() if d]
     if not conhecidas:
@@ -167,7 +388,7 @@ def mostrar_resumo(escolhas: dict[Path, list[str]], duracoes: dict[Path, float |
 
     fator, origem = fator_velocidade(modelo, carregar_historico())
     estimativa = sum(conhecidas) * fator
-    print(f"\nDuração total dos áudios: {formatar_tempo(sum(conhecidas))}")
+    print(f"\nDuração total dos áudios novos: {formatar_tempo(sum(conhecidas))}")
     print(f"Tempo estimado de transcrição: cerca de {formatar_tempo(estimativa)}")
     if origem == "medido":
         print("  (com base nas rodadas anteriores do modelo neste computador)")
@@ -185,65 +406,53 @@ def mostrar_resumo(escolhas: dict[Path, list[str]], duracoes: dict[Path, float |
 
 
 def transcrever(
-    escolhas: dict[Path, list[str]],
-    duracoes: dict[Path, float | None],
+    novos: list[Audio],
+    duracoes: dict[str, float | None],
     pasta_saida: Path,
     modelo_nome: str,
     idioma: str,
-    estimativa: float | None,
-) -> None:
+) -> list[tuple[str, str]]:
+    """Transcreve os áudios novos e guarda cada um no rascunho. Devolve a lista de falhas (nome, erro)."""
     # Importado só aqui para as perguntas aparecerem rápido (o Whisper demora alguns segundos para carregar).
     import whisper
-    from whisper.utils import get_writer
 
     print(f"\nCarregando o modelo '{modelo_nome}'...")
     modelo = whisper.load_model(modelo_nome)
 
-    pasta_saida.mkdir(parents=True, exist_ok=True)
     falhas: list[tuple[str, str]] = []
-    total = len(escolhas)
     historico = carregar_historico()
-    inicio_rodada = time.time()
+    total = len(novos)
 
-    for posicao, (audio, formatos) in enumerate(escolhas.items(), start=1):
-        print(f"\n[{posicao}/{total}] Transcrevendo {audio.name}...")
+    for posicao, audio in enumerate(novos, start=1):
+        print(f"\n[{posicao}/{total}] Transcrevendo {audio.nome}...")
         inicio = time.time()
         try:
             # fp16=False: no processador (CPU) o Whisper usa FP32; isso só evita o aviso amarelo.
             # verbose=False: liga a barra de progresso do próprio Whisper (em "frames": 100 por segundo de áudio).
-            resultado = modelo.transcribe(str(audio), language=idioma, fp16=False, verbose=False)
+            resultado = modelo.transcribe(str(audio.caminho), language=idioma, fp16=False, verbose=False)
             segundos = time.time() - inicio
 
             # Guarda a velocidade medida para melhorar as próximas estimativas.
-            if duracoes.get(audio):
+            duracao = duracoes.get(audio.nome)
+            if duracao:
                 medido = historico.setdefault(modelo_nome, {"segundos_audio": 0.0, "segundos_processamento": 0.0})
-                medido["segundos_audio"] += duracoes[audio]
+                medido["segundos_audio"] += duracao
                 medido["segundos_processamento"] += segundos
                 salvar_historico(historico)
 
-            for formato in formatos:
-                escritor = get_writer(formato, str(pasta_saida))
-                escritor(resultado, str(audio), OPCOES_ESCRITA)
-            print(f"  OK em {formatar_tempo(segundos)} -> {', '.join(audio.stem + '.' + f for f in formatos)}")
+            salvar_rascunho(audio, pasta_saida, resultado, duracao, modelo_nome, idioma)
+            print(f"  OK em {formatar_tempo(segundos)}")
         except Exception as erro:  # um áudio com problema não interrompe os outros
             print(f"  ERRO: {erro}")
-            falhas.append((audio.name, str(erro)))
-
-    print(f"\nPronto! {total - len(falhas)} de {total} áudio(s) transcrito(s).")
-    tempo_total = f"Tempo total: {formatar_tempo(time.time() - inicio_rodada)}"
-    if estimativa is not None:
-        tempo_total += f" (estimado: {formatar_tempo(estimativa)})"
-    print(tempo_total)
-    print(f"Resultados em: {pasta_saida}")
-    if falhas:
-        print("Não foi possível transcrever:")
-        for nome, erro in falhas:
-            print(f"  - {nome}: {erro}")
+            falhas.append((audio.nome, str(erro)))
+    return falhas
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Transcreve vários áudios de uma pasta com o Whisper.")
-    parser.add_argument("pasta", help="Pasta onde estão os áudios")
+    parser = argparse.ArgumentParser(
+        description="Transcreve os áudios de uma pasta com o Whisper e junta tudo num arquivo único com a conversa."
+    )
+    parser.add_argument("pasta", help="Pasta onde estão os áudios (cada pasta é uma conversa)")
     parser.add_argument("--modelo", default="small", help="Modelo do Whisper (padrão: small)")
     parser.add_argument("--idioma", default="pt", help="Idioma do áudio (padrão: pt, português)")
     parser.add_argument(
@@ -253,7 +462,7 @@ def main() -> None:
     parser.add_argument(
         "--refazer",
         action="store_true",
-        help="Transcreve de novo também os áudios que já têm transcrição (sobrescreve os arquivos)",
+        help="Transcreve de novo todos os áudios, inclusive os que já estão no rascunho",
     )
     args = parser.parse_args()
 
@@ -267,33 +476,54 @@ def main() -> None:
     if not pasta.is_dir():
         sys.exit(f'Pasta não encontrada: "{pasta}". Confira o caminho e use aspas se tiver espaços.')
 
-    audios = listar_audios(pasta)
-    if not audios:
+    caminhos = listar_audios(pasta)
+    if not caminhos:
         sys.exit(f"Nenhum áudio encontrado em {pasta}.")
 
+    audios = ordenar_audios(caminhos)
     pasta_saida = Path(args.saida).expanduser() if args.saida else pasta / "transcricoes"
     print(f"{len(audios)} áudio(s) encontrado(s) em {pasta}")
 
-    if not args.refazer:
-        pulados = [audio for audio in audios if ja_transcrito(audio, pasta_saida)]
-        if pulados:
-            audios = [audio for audio in audios if audio not in pulados]
-            if len(pulados) == 1:
-                aviso = "1 já transcrito, será pulado."
-            else:
-                aviso = f"{len(pulados)} já transcritos, serão pulados."
-            print(f"{aviso} Para transcrever de novo, use --refazer.")
-        if not audios:
-            sys.exit("Nenhum áudio novo para transcrever.")
+    if args.refazer:
+        novos = audios
+    else:
+        novos = [audio for audio in audios if not ja_transcrito(audio, pasta_saida)]
+        ja_feitos = len(audios) - len(novos)
+        if ja_feitos == 1:
+            print("1 já está transcrito e não passa pelo Whisper de novo (para refazer, use --refazer).")
+        elif ja_feitos:
+            print(f"{ja_feitos} já estão transcritos e não passam pelo Whisper de novo (para refazer, use --refazer).")
 
-    escolhas = perguntar_formatos(audios)
-    duracoes = {audio: duracao_audio(audio) for audio in escolhas}
-    estimativa = mostrar_resumo(escolhas, duracoes, args.modelo)
+    formatos = perguntar_formato()
+    inicio_rodada = time.time()
+    estimativa = None
+    falhas: list[tuple[str, str]] = []
 
-    if input("\nComeçar a transcrição? (s/n): ").strip().lower() not in ("s", "sim"):
-        sys.exit("Cancelado. Nada foi transcrito.")
+    if novos:
+        duracoes = {audio.nome: duracao_audio(audio.caminho) for audio in novos}
+        estimativa = mostrar_resumo(novos, duracoes, args.modelo)
+        if input("\nComeçar a transcrição? (s/n): ").strip().lower() not in ("s", "sim"):
+            sys.exit("Cancelado. Nada foi transcrito.")
+        inicio_rodada = time.time()
+        falhas = transcrever(novos, duracoes, pasta_saida, args.modelo, args.idioma)
+    else:
+        print("\nNenhum áudio novo: só vou remontar o arquivo da conversa.")
 
-    transcrever(escolhas, duracoes, pasta_saida, args.modelo, args.idioma, estimativa)
+    salvos = salvar_conversa(pasta, audios, pasta_saida, formatos)
+
+    if novos:
+        print(f"\nPronto! {len(novos) - len(falhas)} de {len(novos)} áudio(s) novo(s) transcrito(s).")
+        tempo_total = f"Tempo total: {formatar_tempo(time.time() - inicio_rodada)}"
+        if estimativa is not None:
+            tempo_total += f" (estimado: {formatar_tempo(estimativa)})"
+        print(tempo_total)
+    print(f"Conversa com {len(audios)} áudio(s) salva em:")
+    for destino in salvos:
+        print(f"  {destino}")
+    if falhas:
+        print("Não foi possível transcrever (aparecem marcados na conversa):")
+        for nome, erro in falhas:
+            print(f"  - {nome}: {erro}")
 
 
 if __name__ == "__main__":
