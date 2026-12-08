@@ -1,19 +1,55 @@
 # Transcritor Whisper
 
-Transcreve vários áudios de uma vez (áudios de WhatsApp, reuniões, entrevistas) usando o [Whisper](https://github.com/openai/whisper), o modelo de reconhecimento de fala da OpenAI.
+Transcreve os áudios de uma pasta (por exemplo, uma conversa de WhatsApp) usando o [Whisper](https://github.com/openai/whisper), o modelo de reconhecimento de fala da OpenAI, e junta tudo num **arquivo único com a conversa em ordem cronológica**, pronto para ler ou colar numa IA.
 
 Tudo roda **no seu computador**: é gratuito e os áudios não são enviados para nenhum serviço.
 
 ## O que ele faz
 
-1. Você indica a pasta onde estão os áudios.
-2. O script lista os áudios e pergunta, para cada um, o formato do resultado:
-   - `1` → texto puro (`.txt`)
-   - `2` → legenda com marcação de tempo (`.srt`)
-   - `3` → os dois
-   - Com `t` no fim (`1t`, `2t`, `3t`), a escolha vale para este e todos os áudios seguintes.
-3. Ele mostra um resumo com a duração de cada áudio e o **tempo estimado** de transcrição, e pede confirmação.
-4. Transcreve um por um, sem parar. Os resultados ficam numa subpasta `transcricoes` dentro da pasta dos áudios.
+1. Você indica a pasta onde estão os áudios. **Cada pasta é tratada como uma conversa.**
+2. O script coloca os áudios em ordem cronológica, pela data e hora que vêm no nome do arquivo:
+   - WhatsApp no computador: `WhatsApp Ptt 2026-12-02 at 13.49.13.ogg` (data e hora);
+   - WhatsApp no celular: `PTT-20261202-WA0001.opus` (só a data, mais um número de sequência).
+   - Se o nome não segue nenhum desses padrões (por exemplo, `reuniao cliente.m4a`), ele usa a data de modificação do arquivo, e o título daquele áudio na conversa mostra o nome do arquivo e o aviso `(data do arquivo)`.
+   - **Atenção:** a data do arquivo costuma ser a data em que ele foi salvo no computador, não a da gravação. Nesses casos, a data e a ordem podem não refletir quando o áudio foi gravado.
+3. Pergunta uma vez só o formato: `[1] md   [2] txt   [3] os dois`. Apertar Enter sem digitar nada escolhe o md.
+4. Mostra os áudios novos, a duração deles e o **tempo estimado**, e pede confirmação.
+5. Transcreve os áudios novos e monta o arquivo da conversa, com o nome da pasta, na subpasta `transcricoes`. Exemplo: `audios\transcricoes\audios.md`.
+
+### Como fica o arquivo da conversa
+
+```
+---
+pasta: "Conversa com fornecedor"
+audios: 13
+periodo: "2026-12-02 13:49 a 2026-12-03 08:26"
+duracao_total: "23:17"
+modelo: "small"
+idioma: "pt"
+transcrito_em: 2026-12-08
+---
+
+# Conversa com fornecedor
+
+### 02/12/2026 13:49 · 1 min 21 s
+
+Texto do primeiro áudio...
+
+### 02/12/2026 14:06 · 4 min 6 s
+
+[00:00] Primeiro parágrafo de um áudio mais longo...
+
+[01:45] Segundo parágrafo, depois de uma pausa na fala...
+```
+
+- No topo ficam as **propriedades** da conversa. O Obsidian e o Notion mostram esse bloco como uma ficha.
+- Cada áudio vira uma seção com a data, a hora e a duração.
+- O texto vem em **parágrafos**. Um parágrafo novo começa quando há uma pausa de 2 s ou mais na fala, ou quando ele passa de cerca de 500 letras e a frase terminou.
+- A marcação `[mm:ss]` (minutos e segundos dentro daquele áudio) só aparece nos áudios com mais de um parágrafo.
+- Áudios que não puderam ser transcritos aparecem marcados, para você saber que existe algo ali.
+- O `.txt` tem o mesmo conteúdo, em texto simples.
+
+**Não edite o arquivo da conversa:** ele é remontado a cada rodada. Se quiser fazer anotações, copie o arquivo para outro lugar antes.
 
 Durante a transcrição, cada áudio mostra uma barra de progresso como esta:
 
@@ -30,9 +66,15 @@ A velocidade depende do computador e do modelo. Por isso, o script mede quanto t
 
 A duração dos áudios é lida pelo `ffprobe`, que vem junto com o ffmpeg.
 
-### Áudios já transcritos
+### Áudios novos e áudios já transcritos
 
-Áudios que já têm transcrição (um `.txt` ou `.srt` com o mesmo nome na pasta de resultados) são pulados e nem aparecem nas perguntas. Assim, se uma rodada for interrompida, é só rodar de novo para continuar de onde parou.
+A transcrição de cada áudio fica guardada numa pasta interna, `transcricoes\.audios` (o "rascunho"), um arquivo por áudio. Você não precisa abrir essa pasta.
+
+- Quando chegam áudios novos numa conversa, copie-os para a mesma pasta e rode de novo: **só os novos passam pelo Whisper**, e a conversa é remontada com todos, na ordem certa.
+- Se uma rodada for interrompida, é só rodar de novo para continuar de onde parou.
+- Se não houver áudio novo, o script só remonta o arquivo da conversa (útil para gerar o outro formato).
+- Áudios que deram erro não entram no rascunho, então o script tenta de novo na rodada seguinte.
+- Para transcrever tudo de novo (por exemplo, com outro modelo), use `--refazer`.
 
 Formatos aceitos: `.ogg`, `.opus`, `.mp3`, `.m4a`, `.wav`, `.flac`, `.aac`, `.wma`, `.mp4`, `.webm`, `.mkv`, `.mov`.
 
@@ -83,7 +125,7 @@ Opções extras:
 | `--modelo` | Troca o modelo (padrão: `small`). Modelos maiores são mais precisos e mais lentos. | `--modelo turbo` |
 | `--idioma` | Idioma do áudio (padrão: `pt`). | `--idioma en` |
 | `--saida` | Outra pasta para os resultados. | `--saida "C:\transcricoes"` |
-| `--refazer` | Transcreve de novo também os áudios que já têm transcrição (sobrescreve os arquivos). | `--refazer` |
+| `--refazer` | Transcreve de novo todos os áudios, inclusive os que já estão no rascunho. | `--refazer` |
 
 Na primeira vez que você usar um modelo, ele é baixado da internet (o `small` tem cerca de 480 MB). Depois disso, funciona sem internet.
 
@@ -101,7 +143,7 @@ Modelos terminados em `.en` (`tiny.en`, `base.en`, `small.en`, `medium.en`) **s�
 
 ## Privacidade
 
-Áudios, arquivos `.srt` e a pasta `transcricoes` estão no `.gitignore`, a lista de arquivos que o Git nunca envia para o GitHub. Só o código do script vai para o repositório.
+Áudios e a pasta `transcricoes` (com a conversa e o rascunho) estão no `.gitignore`, a lista de arquivos que o Git nunca envia para o GitHub. Só o código do script vai para o repositório.
 
 ## Como publicar uma nova versão
 

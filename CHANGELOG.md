@@ -3,6 +3,22 @@
 Todas as mudanças relevantes deste projeto ficam registradas aqui, no formato de release notes.
 As versões seguem o [Semantic Versioning](https://semver.org/lang/pt-BR/): MAJOR.MINOR.PATCH.
 
+## [0.4.0] - 2026-12-08
+
+### Novidades
+- **Uma conversa por pasta:** o script junta todos os áudios da pasta num arquivo único, com o nome da pasta, em ordem cronológica. Pronto para ler ou colar numa IA, sem abrir um arquivo por áudio.
+- A ordem vem da data e hora no nome do arquivo, nos padrões do WhatsApp no computador (`WhatsApp Ptt 2026-12-02 at 13.49.13`) e no celular (`PTT-20261202-WA0001`). Quando o nome não traz a data, vale a data de modificação do arquivo, e o título daquele áudio mostra o nome do arquivo e o aviso "(data do arquivo)", porque essa costuma ser a data em que o áudio foi salvo no computador, não a da gravação.
+- Novo formato **Markdown** (`.md`), com as propriedades da conversa no topo (pasta, quantidade de áudios, período, duração total, modelo, idioma e data da transcrição) e uma seção por áudio com data, hora e duração.
+- Texto em **parágrafos**, com a marcação `[mm:ss]` nos áudios com mais de um parágrafo.
+- Uma única pergunta de formato para a pasta: md, txt ou os dois. Apertar Enter escolhe o md.
+- A transcrição de cada áudio fica guardada num rascunho interno (`transcricoes/.audios`). Quando chegam áudios novos, só eles passam pelo Whisper, e a conversa é remontada com todos.
+- Áudios que não puderam ser transcritos aparecem marcados na conversa.
+
+### Mudanças que quebram o uso anterior
+- Não há mais um arquivo de resultado por áudio: o resultado é o arquivo da conversa.
+- O formato `.srt` (legenda) e o atalho `t` da pergunta por áudio saíram.
+- Os arquivos `.txt` e `.srt` gerados por versões anteriores não são usados nem apagados. Na primeira rodada com esta versão, cada pasta é transcrita de novo uma vez, para criar o rascunho.
+
 ## [0.3.1] - 2026-12-08
 
 ### Correções
