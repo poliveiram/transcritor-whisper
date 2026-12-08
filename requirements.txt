@@ -1,1 +1,2 @@
 openai-whisper
+pytest  # testes automáticos (veja a seção Testes automáticos do README)
