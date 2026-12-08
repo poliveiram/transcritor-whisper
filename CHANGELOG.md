@@ -3,6 +3,11 @@
 Todas as mudanças relevantes deste projeto ficam registradas aqui, no formato de release notes.
 As versões seguem o [Semantic Versioning](https://semver.org/lang/pt-BR/): MAJOR.MINOR.PATCH.
 
+## [0.3.0] - 2026-12-07
+
+### Novidades
+- Barra de progresso durante a transcrição de cada áudio, com porcentagem e tempo restante. Útil principalmente em áudios longos, como reuniões.
+
 ## [0.2.0] - 2026-12-07
 
 ### Novidades
