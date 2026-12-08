@@ -26,7 +26,7 @@ Como ler: `45%` é quanto do áudio já foi transcrito; `02:10<02:40` quer dizer
 
 ### Como funciona o tempo estimado
 
-A velocidade depende do computador e do modelo. Por isso, o script mede quanto tempo cada rodada levou e guarda essa média num arquivo chamado `historico_velocidade.json`, na pasta do projeto. Na próxima rodada, a estimativa usa essa média. Na primeira vez com um modelo, ainda sem medições, ele usa um valor genérico e avisa que é aproximado. Esse arquivo fica só no seu computador (está no `.gitignore`). Se quiser zerar o aprendizado, basta apagá-lo.
+A velocidade depende do computador e do modelo. Por isso, o script mede quanto tempo cada rodada levou e guarda essa média num arquivo chamado `historico_velocidade.json`, na pasta do projeto. Na próxima rodada, a estimativa usa essa média. Na primeira vez com um modelo, ainda sem medições, ele usa um valor genérico e avisa que é aproximado. A exceção são os modelos só em inglês (como o `small.en`): na primeira vez, eles usam a medição do modelo de mesmo tamanho (o `small`), que tem velocidade parecida. Esse arquivo fica só no seu computador (está no `.gitignore`). Se quiser zerar o aprendizado, basta apagá-lo.
 
 A duração dos áudios é lida pelo `ffprobe`, que vem junto com o ffmpeg.
 
@@ -86,6 +86,18 @@ Opções extras:
 | `--refazer` | Transcreve de novo também os áudios que já têm transcrição (sobrescreve os arquivos). | `--refazer` |
 
 Na primeira vez que você usar um modelo, ele é baixado da internet (o `small` tem cerca de 480 MB). Depois disso, funciona sem internet.
+
+### Áudios em inglês
+
+O modelo padrão (`small`) é multilíngue: para áudios em inglês, basta usar `--idioma en`.
+
+Existe também o `small.en`, uma versão treinada só em inglês, que costuma ser um pouco mais precisa nesse idioma:
+
+```
+python transcrever.py "C:\Users\SEU-USUARIO\Downloads\audios" --modelo small.en
+```
+
+Modelos terminados em `.en` (`tiny.en`, `base.en`, `small.en`, `medium.en`) **só transcrevem em inglês**. Por isso, com eles o script usa o inglês automaticamente e avisa na tela, mesmo que você não passe `--idioma en`. Na primeira vez, o `small.en` é baixado (cerca de 480 MB), como qualquer modelo novo.
 
 ## Privacidade
 

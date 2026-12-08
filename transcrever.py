@@ -102,12 +102,20 @@ def salvar_historico(historico: dict) -> None:
         pass  # sem histórico, a próxima estimativa só fica menos precisa
 
 
-def fator_velocidade(modelo: str, historico: dict) -> tuple[float, bool]:
-    """Segundos de processamento por segundo de áudio, e se o valor vem de medições reais."""
-    medido = historico.get(modelo, {})
-    if medido.get("segundos_audio", 0) > 0:
-        return medido["segundos_processamento"] / medido["segundos_audio"], True
-    return VELOCIDADE_INICIAL.get(modelo, 1.0), False
+def fator_velocidade(modelo: str, historico: dict) -> tuple[float, str]:
+    """
+    Segundos de processamento por segundo de áudio, e de onde veio o valor:
+      'medido'     -> rodadas anteriores deste modelo neste computador
+      'multilingue' -> modelo só em inglês (ex.: small.en) sem medições ainda: usa a medição do
+                      modelo multilíngue do mesmo tamanho (small), que tem velocidade parecida
+      'generico'   -> nenhuma medição: valor inicial genérico
+    """
+    base = modelo.removesuffix(".en")
+    for nome, origem in ((modelo, "medido"), (base, "multilingue")):
+        medido = historico.get(nome, {})
+        if medido.get("segundos_audio", 0) > 0:
+            return medido["segundos_processamento"] / medido["segundos_audio"], origem
+    return VELOCIDADE_INICIAL.get(base, 1.0), "generico"
 
 
 def perguntar_formatos(audios: list[Path], entrada=input) -> dict[Path, list[str]]:
@@ -157,12 +165,17 @@ def mostrar_resumo(escolhas: dict[Path, list[str]], duracoes: dict[Path, float |
         print("\nNão foi possível ler a duração dos áudios, então não há tempo estimado desta vez.")
         return None
 
-    fator, medido = fator_velocidade(modelo, carregar_historico())
+    fator, origem = fator_velocidade(modelo, carregar_historico())
     estimativa = sum(conhecidas) * fator
     print(f"\nDuração total dos áudios: {formatar_tempo(sum(conhecidas))}")
     print(f"Tempo estimado de transcrição: cerca de {formatar_tempo(estimativa)}")
-    if medido:
+    if origem == "medido":
         print("  (com base nas rodadas anteriores do modelo neste computador)")
+    elif origem == "multilingue":
+        print(
+            f"  (primeira vez com o {modelo}: usei a velocidade medida do {modelo.removesuffix('.en')}, "
+            "de mesmo tamanho; a partir desta rodada, o script aprende)"
+        )
     else:
         print("  (estimativa inicial genérica: a partir desta rodada, o script aprende a velocidade do seu computador)")
     sem_duracao = len(duracoes) - len(conhecidas)
@@ -243,6 +256,12 @@ def main() -> None:
         help="Transcreve de novo também os áudios que já têm transcrição (sobrescreve os arquivos)",
     )
     args = parser.parse_args()
+
+    # Modelos terminados em .en (ex.: small.en) só transcrevem em inglês. O Whisper ignora o idioma pedido
+    # sem avisar, então o script deixa isso explícito.
+    if args.modelo.endswith(".en") and args.idioma != "en":
+        print(f"O modelo {args.modelo} só transcreve em inglês: usando --idioma en (em vez de {args.idioma}).")
+        args.idioma = "en"
 
     pasta = Path(args.pasta).expanduser()
     if not pasta.is_dir():

@@ -3,6 +3,12 @@
 Todas as mudanças relevantes deste projeto ficam registradas aqui, no formato de release notes.
 As versões seguem o [Semantic Versioning](https://semver.org/lang/pt-BR/): MAJOR.MINOR.PATCH.
 
+## [0.3.1] - 2026-12-08
+
+### Correções
+- Modelos só em inglês (como o `small.en`) agora têm tempo estimado realista desde a primeira vez: o script usa a velocidade já medida do modelo de mesmo tamanho (o `small`), em vez de um valor genérico.
+- Com um modelo só em inglês, o script avisa e usa o inglês automaticamente. Antes, o idioma padrão (`pt`) era ignorado pelo Whisper sem nenhum aviso.
+
 ## [0.3.0] - 2026-12-07
 
 ### Novidades
