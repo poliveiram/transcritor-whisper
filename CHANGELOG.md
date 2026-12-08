@@ -3,6 +3,16 @@
 Todas as mudanças relevantes deste projeto ficam registradas aqui, no formato de release notes.
 As versões seguem o [Semantic Versioning](https://semver.org/lang/pt-BR/): MAJOR.MINOR.PATCH.
 
+## [0.4.1] - 2026-12-08
+
+### Melhorias
+- Mensagens de erro que dizem o que fazer, em vez do texto técnico:
+  - **ffmpeg não encontrado:** o script para antes de começar e mostra como instalar (`winget install Gyan.FFmpeg`) e que é preciso reabrir o Terminal.
+  - **Áudio corrompido ou num formato estranho:** uma frase curta, com a sugestão de abrir o arquivo num player e exportar de novo. Antes aparecia o texto inteiro do ffmpeg. No resumo, o áudio cuja duração não pôde ser lida já vem marcado como possivelmente corrompido.
+  - **Falta de memória:** sugere fechar outros programas ou usar um modelo menor.
+  - **Falha no download do modelo (sem internet, download incompleto ou nome de modelo errado):** explica o que aconteceu e o que fazer.
+- Aviso no começo quando algum áudio tem nome fora do padrão do WhatsApp: a data e a ordem dele vêm da data do arquivo, que pode não ser a data da gravação.
+
 ## [0.4.0] - 2026-12-08
 
 ### Novidades

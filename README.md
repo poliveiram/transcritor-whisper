@@ -141,6 +141,18 @@ python transcrever.py "C:\Users\SEU-USUARIO\Downloads\audios" --modelo small.en
 
 Modelos terminados em `.en` (`tiny.en`, `base.en`, `small.en`, `medium.en`) **só transcrevem em inglês**. Por isso, com eles o script usa o inglês automaticamente e avisa na tela, mesmo que você não passe `--idioma en`. Na primeira vez, o `small.en` é baixado (cerca de 480 MB), como qualquer modelo novo.
 
+## Quando algo dá errado
+
+O script tenta explicar o problema e dizer o que fazer:
+
+| Mensagem | O que fazer |
+|---|---|
+| O ffmpeg não foi encontrado | Instale com `winget install Gyan.FFmpeg`, feche e abra o Terminal e rode de novo. |
+| Não foi possível ler este áudio | O arquivo está corrompido ou num formato estranho. Tente abri-lo num player; se não tocar, exporte ou baixe o áudio de novo. Os outros áudios seguem normalmente, e esse é tentado de novo na próxima rodada. |
+| Faltou memória para o modelo | Feche outros programas ou use um modelo menor (por exemplo, `--modelo small`). |
+| Não foi possível baixar o modelo | Confira a internet e rode de novo. O download só acontece na primeira vez com cada modelo. |
+| Áudio(s) com nome fora do padrão do WhatsApp | Só um aviso: a data e a ordem desses áudios vêm da data do arquivo, que pode não ser a data da gravação. |
+
 ## Privacidade
 
 Áudios e a pasta `transcricoes` (com a conversa e o rascunho) estão no `.gitignore`, a lista de arquivos que o Git nunca envia para o GitHub. Só o código do script vai para o repositório.

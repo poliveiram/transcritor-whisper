@@ -362,6 +362,82 @@ def salvar_conversa(pasta: Path, audios: list[Audio], pasta_saida: Path, formato
 
 
 # ---------------------------------------------------------------------------
+# Mensagens de erro que dizem o que fazer
+# ---------------------------------------------------------------------------
+
+DICA_FFMPEG = (
+    "O ffmpeg não foi encontrado. Ele é o programa que lê os arquivos de áudio.\n"
+    "  Para instalar: winget install Gyan.FFmpeg\n"
+    "  Depois, feche e abra o Terminal e rode o script de novo."
+)
+
+
+def ffmpeg_instalado() -> bool:
+    return shutil.which("ffmpeg") is not None
+
+
+def sem_memoria(erro: BaseException) -> bool:
+    texto = str(erro).lower()
+    return isinstance(erro, MemoryError) or "out of memory" in texto or "can't allocate memory" in texto
+
+
+def explicar_erro(erro: BaseException, modelo: str) -> str:
+    """Traduz os erros mais comuns numa frase curta que diz o que aconteceu e o que fazer."""
+    texto = str(erro)
+    if isinstance(erro, FileNotFoundError) and "ffmpeg" in texto.lower():
+        return DICA_FFMPEG
+    if texto.startswith("Failed to load audio"):
+        return (
+            "não foi possível ler este áudio (arquivo corrompido ou num formato estranho). "
+            "Tente abri-lo num player: se não tocar, exporte ou baixe o áudio de novo."
+        )
+    if sem_memoria(erro):
+        menor = "base" if modelo.removesuffix(".en") == "small" else "small"
+        return (
+            f"faltou memória para o modelo {modelo}. Feche outros programas ou use um modelo menor, "
+            f"por exemplo: --modelo {menor}"
+        )
+    return texto.strip() or erro.__class__.__name__
+
+
+def explicar_erro_do_modelo(erro: BaseException, modelo: str) -> str:
+    """Erros ao carregar (ou baixar, na primeira vez) o modelo do Whisper."""
+    texto = str(erro)
+    # Falha de rede no download (URLError e TimeoutError são tipos de OSError).
+    if (isinstance(erro, OSError) and not isinstance(erro, FileNotFoundError)) or "urlopen" in texto:
+        return (
+            f"Não foi possível baixar o modelo '{modelo}'. O download só acontece na primeira vez com cada modelo.\n"
+            "  Confira a internet e rode o script de novo."
+        )
+    if "SHA256" in texto:
+        return (
+            f"O download do modelo '{modelo}' veio incompleto ou corrompido.\n"
+            "  Rode o script de novo: o Whisper baixa o modelo outra vez."
+        )
+    if sem_memoria(erro):
+        explicacao = explicar_erro(erro, modelo)
+        return explicacao[0].upper() + explicacao[1:]
+    if isinstance(erro, RuntimeError) and "not found" in texto.lower():
+        return f"O modelo '{modelo}' não existe. Modelos comuns: tiny, base, small, medium, turbo (e small.en, só inglês)."
+    return f"Não foi possível carregar o modelo '{modelo}': {texto}"
+
+
+def avisar_nomes_fora_do_padrao(audios: list[Audio]) -> None:
+    """Avisa quando a ordem de algum áudio veio da data do arquivo, que pode não ser a data da gravação."""
+    fora = [audio.nome for audio in audios if not audio.data_pelo_nome]
+    if not fora:
+        return
+    print(
+        f"\nAtenção: {len(fora)} áudio(s) com nome fora do padrão do WhatsApp. A data e a ordem deles vêm da data "
+        "do arquivo, que costuma ser a de quando ele foi salvo no computador, não a da gravação:"
+    )
+    for nome in fora[:5]:
+        print(f"  - {nome}")
+    if len(fora) > 5:
+        print(f"  ... e mais {len(fora) - 5}")
+
+
+# ---------------------------------------------------------------------------
 # Conversa com você no terminal
 # ---------------------------------------------------------------------------
 
@@ -378,7 +454,12 @@ def mostrar_resumo(novos: list[Audio], duracoes: dict[str, float | None], modelo
     print("\nÁudios novos para transcrever, em ordem:")
     for audio in novos:
         duracao = duracoes.get(audio.nome)
-        texto_duracao = f" ({formatar_tempo(duracao)})" if duracao else ""
+        if duracao:
+            texto_duracao = f" ({formatar_tempo(duracao)})"
+        elif shutil.which("ffprobe"):
+            texto_duracao = " (não consegui ler a duração: o arquivo pode estar corrompido)"
+        else:
+            texto_duracao = ""
         print(f"  - {audio.nome}{texto_duracao}")
 
     conhecidas = [d for d in duracoes.values() if d]
@@ -417,7 +498,10 @@ def transcrever(
     import whisper
 
     print(f"\nCarregando o modelo '{modelo_nome}'...")
-    modelo = whisper.load_model(modelo_nome)
+    try:
+        modelo = whisper.load_model(modelo_nome)
+    except Exception as erro:
+        sys.exit(explicar_erro_do_modelo(erro, modelo_nome))
 
     falhas: list[tuple[str, str]] = []
     historico = carregar_historico()
@@ -443,8 +527,9 @@ def transcrever(
             salvar_rascunho(audio, pasta_saida, resultado, duracao, modelo_nome, idioma)
             print(f"  OK em {formatar_tempo(segundos)}")
         except Exception as erro:  # um áudio com problema não interrompe os outros
-            print(f"  ERRO: {erro}")
-            falhas.append((audio.nome, str(erro)))
+            explicacao = explicar_erro(erro, modelo_nome)
+            print(f"  ERRO: {explicacao}")
+            falhas.append((audio.nome, explicacao))
     return falhas
 
 
@@ -472,6 +557,9 @@ def main() -> None:
         print(f"O modelo {args.modelo} só transcreve em inglês: usando --idioma en (em vez de {args.idioma}).")
         args.idioma = "en"
 
+    if not ffmpeg_instalado():
+        sys.exit(DICA_FFMPEG)
+
     pasta = Path(args.pasta).expanduser()
     if not pasta.is_dir():
         sys.exit(f'Pasta não encontrada: "{pasta}". Confira o caminho e use aspas se tiver espaços.')
@@ -483,6 +571,7 @@ def main() -> None:
     audios = ordenar_audios(caminhos)
     pasta_saida = Path(args.saida).expanduser() if args.saida else pasta / "transcricoes"
     print(f"{len(audios)} áudio(s) encontrado(s) em {pasta}")
+    avisar_nomes_fora_do_padrao(audios)
 
     if args.refazer:
         novos = audios
@@ -521,7 +610,7 @@ def main() -> None:
     for destino in salvos:
         print(f"  {destino}")
     if falhas:
-        print("Não foi possível transcrever (aparecem marcados na conversa):")
+        print("Não foi possível transcrever (aparecem marcados na conversa; o script tenta de novo na próxima rodada):")
         for nome, erro in falhas:
             print(f"  - {nome}: {erro}")
 
