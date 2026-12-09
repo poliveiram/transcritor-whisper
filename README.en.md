@@ -1,6 +1,6 @@
 # Transcritor Whisper (English quick start)
 
-[![Testes](https://github.com/poliveiram/transcritor-whisper/actions/workflows/testes.yml/badge.svg)](https://github.com/poliveiram/transcritor-whisper/actions/workflows/testes.yml)
+[![Testes](https://github.com/poliveiram/transcritor-whisper-ptBR-plus/actions/workflows/testes.yml/badge.svg)](https://github.com/poliveiram/transcritor-whisper-ptBR-plus/actions/workflows/testes.yml)
 
 🇧🇷 [Leia em português](README.md) (full documentation)
 
@@ -71,14 +71,14 @@ Close and reopen Terminal after installing.
 
 ```
 cd $HOME
-git clone https://github.com/poliveiram/transcritor-whisper.git
+git clone https://github.com/poliveiram/transcritor-whisper-ptBR-plus.git transcritor-whisper
 cd transcritor-whisper
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
-This downloads the project, creates a virtual environment (an isolated Python "box" for the project), activates it and installs Whisper and pytest inside it. The prompt should now start with `(.venv)`.
+This downloads the project into a folder named `transcritor-whisper`, enters it, creates a virtual environment (an isolated Python "box" for the project), activates it and installs Whisper and pytest inside it. The prompt should now start with `(.venv)`.
 
 ## Usage
 
