@@ -1,4 +1,4 @@
-# Transcritor Whisper
+# Transcritor Whisper pt-BR+
 
 [![Testes](https://github.com/poliveiram/transcritor-whisper-ptBR-plus/actions/workflows/testes.yml/badge.svg)](https://github.com/poliveiram/transcritor-whisper-ptBR-plus/actions/workflows/testes.yml)
 
