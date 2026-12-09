@@ -2,6 +2,8 @@
 
 [![Testes](https://github.com/poliveiram/transcritor-whisper/actions/workflows/testes.yml/badge.svg)](https://github.com/poliveiram/transcritor-whisper/actions/workflows/testes.yml)
 
+🇬🇧 [English quick start](README.en.md)
+
 Transcreve os áudios de uma pasta (por exemplo, uma conversa de WhatsApp) usando o [Whisper](https://github.com/openai/whisper), o modelo de reconhecimento de fala da OpenAI, e junta tudo num **arquivo único com a conversa em ordem cronológica**, pronto para ler ou colar numa IA.
 
 Tudo roda **no seu computador**: é gratuito e os áudios não são enviados para nenhum serviço.
