@@ -19,6 +19,9 @@ transcricoes/
 *.mov
 *.srt
 
+# Pasta de áudios dentro do projeto (organização local): nada dela vai para o GitHub
+audios/
+
 # Velocidade medida neste computador (cada computador tem a sua)
 historico_velocidade.json
 
