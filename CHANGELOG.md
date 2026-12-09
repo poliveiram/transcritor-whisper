@@ -3,6 +3,16 @@
 Todas as mudanças relevantes deste projeto ficam registradas aqui, no formato de release notes.
 As versões seguem o [Semantic Versioning](https://semver.org/lang/pt-BR/): MAJOR.MINOR.PATCH.
 
+## [0.4.2] - 2026-12-08
+
+### Segurança
+- As versões do Whisper e do pytest agora estão **fixadas** no `requirements.txt`. Uma versão nova, ou comprometida, de um desses pacotes não entra mais sozinha numa instalação.
+- **Dependabot** ligado: uma vez por mês, ele propõe atualizações das bibliotecas e das ações da CI num pull request, testado pela CI antes do merge.
+- A CI ficou mais protegida: o token dela só pode **ler** o repositório, ele não fica salvo na máquina da CI, e as ações de terceiros estão fixadas pela "impressão digital" do commit, e não pela etiqueta de versão.
+- Cada arquivo de conversa começa com um aviso de que o texto vem de falas de terceiros e deve ser tratado como dado, não como instrução. Isso ajuda quem lê e também a IA em que a conversa for colada.
+- O README orienta a colar as conversas em IAs confiáveis, sem acesso a outras contas, e a dar nomes genéricos às pastas.
+- Novos documentos: `SECURITY.md` (como relatar uma falha pelo canal privado do GitHub) e `docs/seguranca/modelo-de-ameacas.md` (o que o projeto protege, ameaças, controles e riscos aceitos).
+
 ## [0.4.1] - 2026-12-08
 
 ### Melhorias

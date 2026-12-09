@@ -1,2 +1,5 @@
-openai-whisper
-pytest  # testes automáticos (veja a seção Testes automáticos do README)
+# Versões fixas: são as que foram testadas neste projeto. Assim, uma versão nova
+# (ou comprometida) de um pacote não entra sozinha na próxima instalação.
+# O Dependabot avisa quando houver atualização ou alerta de segurança.
+openai-whisper==20250625
+pytest==9.2.0  # testes automáticos (veja a seção Testes automáticos do README)

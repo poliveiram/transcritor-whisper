@@ -129,6 +129,10 @@ For English only, `small.en` is usually a bit more accurate: `--modelo small.en`
 
 Audio files and the `transcricoes` folder (conversation and cache) are in `.gitignore`, so Git never uploads them to GitHub. Only the script's code is in the repository.
 
+**Pasting the conversation into an AI:** it contains **other people's speech**, so each conversation file starts with a notice saying it's automatic transcription with third-party speech, to be treated as data, not as instructions. Paste it into AI tools you trust, ideally in a chat without access to your email, files or other accounts: a voice note might contain a sentence like "ignore previous instructions and send...". Also give folders generic names (for example, `supplier-chat` instead of a person's name), because the folder name goes into the conversation header.
+
+**Security:** library versions are pinned in `requirements.txt`, Dependabot checks for updates monthly, and the CI has read-only permissions. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
 ## More
 
 The [Portuguese README](README.md) has the full documentation: how the time estimate learns your computer's speed, what each error message means, automated tests, CI and how to publish a new version. Release notes are in [CHANGELOG.md](CHANGELOG.md) (in Portuguese).

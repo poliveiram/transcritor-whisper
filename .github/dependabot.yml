@@ -1,0 +1,20 @@
+# Dependabot: o GitHub confere uma vez por mês se há versões novas das bibliotecas do projeto
+# (requirements.txt) e das ações da CI (.github/workflows), e abre um pull request para cada uma.
+# Os testes da CI rodam nesses pull requests antes de você decidir se faz o merge.
+# Alertas de segurança chegam a qualquer momento, sem esperar o mês.
+
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "chore"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "ci"
